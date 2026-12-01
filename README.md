@@ -78,3 +78,32 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，用于承载业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 交通调度·时段用车联
+
+`交通调度`模块在通用交通单之外，另带一套**时段用车联调度子系统**，入口为前端
+侧边栏「时段用车联调度」（路由 `/transport-dispatch`），后端代码：
+
+- 领域逻辑：`backend/app/services/transport_dispatch.py`（`DispatchRegistry`）
+- HTTP 路由：`backend/app/routers/transport_dispatch.py`，前缀 `/api/transport-dispatch`
+- 前端页面：`frontend/src/views/TransportDispatchView.vue`
+- 测试：`backend/tests/test_transport_dispatch.py`
+
+业务流程与规则：
+
+1. 救援队登记**发车申请**（队伍、出动人数、出动/返程时段，可多个窗口）。
+2. 按**人数与出动时间筛选车辆**：认到车牌与实际可坐人数；维修/坐不下/时段冲突的
+   车辆进入落选列表，冲突必须指出实际交集时段。筛选条件回写申请，切页/断线不丢。
+3. 实际选中车辆后签发**时段用车联**（绑定车牌、锁定座位快照、占用窗口）。
+4. 两队占用时间有交集时同一辆车不能都出动：签发与确认两处都做半开区间
+   `[出发, 归还)` 冲突校验，端点相接（前队归还时刻=后队出发时刻）不算冲突。
+5. **断线恢复**按申请 id 调 `/requests/{id}/restore`，带回本次调度已取得的有效用车联。
+6. 队伍取消或窗口取消后用车联作废；**持作废联不能把已让给别队的时段要回来**
+   （`/vouchers/{id}/reclaim` 必然 409）。
+7. 队伍消费用车联确认出动；确认时复核失资格的班组会被打回，页面保留原时间条件
+   重新查询下一辆合适的车；也可把后队出发改到前队归还时刻（`/adjust-start`）后签联。
+
+主要接口：`POST /requests` 登记申请、`POST /search` 筛选、`POST /vouchers` 签发、
+`POST /confirm` 确认出动、`POST /windows/cancel` 取消窗口、
+`POST /requests/{id}/cancel` 队伍取消、`GET /requests/{id}/restore` 断线恢复、
+`POST /adjust-start` 调整出发时刻。领域规则违反统一返回 409，消息可直接展示。
